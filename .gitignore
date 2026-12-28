@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Environment variables
+.env
+
+# Logs
+*.log
+
+# Generated reports
+data/
+reports_output/
+
+# Local database backups
+*.dump
+*.sql.backup
+
+# IDE
+.vscode/
+.idea/
