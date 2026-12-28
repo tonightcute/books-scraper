@@ -29,3 +29,5 @@ jobs:
         run: python -m pip_audit -r requirements.txt
       - name: Compile Python files
         run: python -m compileall -q .
+      - name: Run security regression tests
+        run: python -m unittest discover -s tests -v
