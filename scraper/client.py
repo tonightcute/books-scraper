@@ -10,6 +10,7 @@ from urllib3.util.retry import Retry
 thread_data = local()
 log = logging.getLogger("parser")
 ALLOWED_HOST = "books.toscrape.com"
+MAX_RESPONSE_BYTES = 5 * 1024 * 1024
 
 
 def validate_url(url):
@@ -54,18 +55,36 @@ def get_session():
 def get_soup(url):
     validate_url(url)
     try:
-        response = get_session().get(
+        with get_session().get(
             url,
             timeout=(5, 20),
             allow_redirects=False,
-        )
-        if 300 <= response.status_code < 400:
-            raise requests.RequestException(
-                "Перенаправления запрещены для защиты от перехода на другой адрес"
-            )
-        response.raise_for_status()
-        validate_url(response.url)
-        return BeautifulSoup(response.content, "html.parser")
+            stream=True,
+        ) as response:
+            if 300 <= response.status_code < 400:
+                raise requests.RequestException(
+                    "Перенаправления запрещены для защиты от перехода на другой адрес"
+                )
+            response.raise_for_status()
+            validate_url(response.url)
+
+            content_length = response.headers.get("Content-Length")
+            if content_length:
+                try:
+                    if int(content_length) > MAX_RESPONSE_BYTES:
+                        raise requests.RequestException("Ответ сервера превышает лимит размера")
+                except ValueError:
+                    raise requests.RequestException("Некорректный Content-Length")
+
+            body = bytearray()
+            for chunk in response.iter_content(chunk_size=64 * 1024):
+                if not chunk:
+                    continue
+                body.extend(chunk)
+                if len(body) > MAX_RESPONSE_BYTES:
+                    raise requests.RequestException("Ответ сервера превышает лимит размера")
+
+        return BeautifulSoup(bytes(body), "html.parser")
     except requests.RequestException:
         log.exception("Ошибка HTTP-запроса: %s", url)
         raise
