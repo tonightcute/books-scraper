@@ -1,175 +1,98 @@
-# Books Scraper — Python Web Scraping Project
+# Books Scraper
 
-A Python web scraper for collecting book catalog data from [books.toscrape.com](https://books.toscrape.com/).
+Парсер каталога [books.toscrape.com](https://books.toscrape.com/) на Python.
+Собирает карточки книг, сохраняет их в PostgreSQL, ведёт историю цен и формирует CSV/Excel-отчёты.
 
-The project collects product information, stores it in PostgreSQL, tracks price changes, and generates CSV and Excel reports.
+## Возможности
 
-## Features
+- Requests и BeautifulSoup для сбора каталога.
+- Параллельная обработка карточек книг.
+- Повтор сетевых запросов и тайм-ауты.
+- Ограничение исходящих запросов HTTPS-доменом books.toscrape.com.
+- PostgreSQL: книги, категории и история цен.
+- Параметризованные SQL-запросы.
+- CSV- и Excel-отчёты с защитой текстовых полей от формул.
+- Фильтрация по цене и журналирование.
 
-- Scraping book catalogs using Requests and BeautifulSoup.
-- Multithreaded product page processing with ThreadPoolExecutor.
-- HTTP retries and timeout handling.
-- Extraction of product information:
-  - UPC
-  - Title
-  - Price
-  - Availability
-  - Rating
-  - Category
-  - Product URL
-  - Image URL
-  - Description
-- PostgreSQL database integration.
-- Duplicate detection using UPC.
-- Automatic database and table initialization.
-- Price history tracking.
-- CSV and Excel report generation.
-- Excel formatting and automatic column sizing.
-- Filtering reports by minimum and maximum price.
-- Logging and command-line argument validation.
+## Установка (Windows PowerShell)
 
-## Technologies
+1. Установите Python и PostgreSQL.
+2. Клонируйте репозиторий:
 
-- Python
-- Requests
-- BeautifulSoup4
-- PostgreSQL
-- psycopg2
-- SQL
-- Pandas-compatible CSV data
-- OpenPyXL
-- ThreadPoolExecutor
-
-## Project Structure
-
-```text
-books_project/
-│
-├── main.py
-├── config.py
-├── requirements.txt
-├── README.md
-│
-├── scraper/
-│   ├── __init__.py
-│   ├── client.py
-│   └── books.py
-│
-├── database/
-│   ├── schema.sql
-│   ├── migration_v2.sql
-│   └── db.py
-│
-├── reports/
-│   └── export.py
-│
-├── data/
-└── parser.log
+```powershell
+git clone https://github.com/tonightcute/books-scraper.git
+cd books-scraper
 ```
 
-## Installation
+3. Создайте виртуальное окружение и установите зависимости:
 
-### 1. Clone the repository
-
-```bash
-git clone YOUR_GITHUB_REPOSITORY_URL
-cd books_project
-```
-
-### 2. Install dependencies
-
-```bash
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-### 3. Configure PostgreSQL
+4. Создайте базу данных заранее в PostgreSQL (например, через pgAdmin или командой `createdb books`).
+   Пользователю БД нужны права на создание таблиц и индексов внутри этой базы; право создавать другие базы не требуется.
 
-Install PostgreSQL and make sure its service is running.
-
-The project uses the following default connection string:
-
-```text
-postgresql://postgres:postgres@localhost:5432/books
-```
-
-Set your actual PostgreSQL password in PowerShell:
+5. Задайте строку подключения в текущем окне PowerShell:
 
 ```powershell
-$env:DATABASE_URL="postgresql://postgres:YOUR_PASSWORD@localhost:5432/books"
+$env:DATABASE_URL="postgresql://postgres:ВАШ_ПАРОЛЬ@localhost:5432/books"
 ```
 
-If your password contains special characters, URL-encode them.
+Используйте собственный пароль. Не публикуйте его, не добавляйте в исходный код и не отправляйте в переписке. Если в пароле есть специальные символы, закодируйте их для URL.
 
-The application initializes the database schema when connecting. The PostgreSQL user must have sufficient permissions to create the database if it does not exist.
+## Запуск
 
-## Usage
+Собрать 20 книг:
 
-### Scrape 20 books
-
-```bash
+```powershell
 python main.py --limit 20
 ```
 
-### Scrape the entire catalog
+Собрать весь каталог:
 
-```bash
+```powershell
 python main.py
 ```
 
-### Generate reports without scraping
+Сформировать отчёты из существующей базы без парсинга:
 
-```bash
+```powershell
 python main.py --report-only
 ```
 
-### Filter books by price
+Отфильтровать отчёт:
 
-```bash
+```powershell
 python main.py --report-only --min-price 20 --max-price 40
 ```
 
-### Save reports to a custom directory
+Сохранить отчёты в отдельную папку:
 
-```bash
+```powershell
 python main.py --report-only --out reports_output
 ```
 
-## Database
+## Структура БД
 
-The project uses three main tables:
+- `books` — актуальные сведения о книгах.
+- `categories` — категории.
+- `price_history` — история изменений цен.
 
-| Table | Description |
-|---|---|
-| books | Product information |
-| categories | Book categories |
-| price_history | Historical price records |
+При обычном запуске приложение создаёт недостающие таблицы и индекс. Оно не удаляет и не очищает существующие записи. Существующую базу не нужно пересоздавать.\n\nЕсли база была создана по старой версии проекта до появления `created_at` и `price_history.id`, сначала сделайте резервную копию и проверьте структуру. Затем один раз выполните `database/migration_v2.sql` от имени пользователя с правами изменения таблиц. Скрипт проверяет проблемные данные и останавливается с ошибкой вместо автоматического удаления строк. Если миграция уже применялась, повторно запускать её не требуется.
 
-Book records are identified by UPC.
+## Безопасность
 
-Price history is updated when a new price differs from the latest recorded price.
+- Пароль БД читается только из переменной окружения `DATABASE_URL`.
+- Парсер отправляет запросы только на HTTPS `books.toscrape.com`; перенаправления отклоняются.
+- SQL-значения передаются через параметры драйвера.
+- Текстовые значения, похожие на формулы, экранируются в CSV и Excel.
+- Подключение не пытается автоматически создавать базы данных.
+- Не запускайте неизвестные скрипты и не публикуйте резервные копии или секреты.
 
-## Output
+## Проверки
 
-Generated reports are saved in the `data/` directory by default.
-
-- CSV file — collected book data.
-- Excel file — books, categories, ratings and summary statistics.
-
-The application also writes execution logs to `parser.log`.
-
-## Example
-
-A typical full catalog run collects up to 1,000 books and stores the results in PostgreSQL.
-
-The generated Excel report contains four worksheets:
-
-1. Books
-2. Categories
-3. Ratings
-4. Summary
-
-## Author
-
-Python Web Scraping Portfolio Project
-
-**Skills demonstrated:** Web Scraping, Python, PostgreSQL, SQL, Data Processing, Automation, CSV/Excel Reporting.
+В GitHub Actions выполняются компиляционная проверка Python и аудит зависимостей через pip-audit. Эти проверки снижают риск, но не гарантируют абсолютную безопасность.

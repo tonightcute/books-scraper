@@ -1,4 +1,4 @@
-requests
-beautifulsoup4
-openpyxl
-psycopg2-binary
+requests>=2.32.4,<3
+beautifulsoup4>=4.13.0,<5
+openpyxl>=3.1.5,<4
+psycopg2-binary>=2.9.10,<3
