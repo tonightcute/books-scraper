@@ -15,20 +15,32 @@ MAX_RESPONSE_BYTES = 5 * 1024 * 1024
 
 def validate_url(url):
     """Разрешает запросы только к HTTPS books.toscrape.com."""
+    if not isinstance(url, str) or any(
+        ord(char) < 0x20 or char == "\\" for char in url
+    ):
+        raise ValueError("Некорректный URL")
+
     try:
         parsed = urlsplit(url)
         port = parsed.port
     except (TypeError, ValueError):
-        raise ValueError("Некорректный URL")
+        raise ValueError("Некорректный URL") from None
 
+    # Проверяем не только hostname, но и исходный authority.
+    # Это исключает неоднозначные варианты с userinfo, trailing dot,
+    # обратными слешами и нестандартной записью порта.
+    allowed_authorities = {ALLOWED_HOST, f"{ALLOWED_HOST}:443"}
     if (
-        parsed.scheme != "https"
+        parsed.scheme.lower() != "https"
         or parsed.hostname != ALLOWED_HOST
         or port not in (None, 443)
         or parsed.username is not None
         or parsed.password is not None
+        or parsed.netloc.lower() not in allowed_authorities
     ):
-        raise ValueError("Запрос заблокирован: разрешён только HTTPS books.toscrape.com")
+        raise ValueError(
+            "Запрос заблокирован: разрешён только HTTPS books.toscrape.com"
+        )
 
 
 def get_session():
