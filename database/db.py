@@ -1,62 +1,31 @@
 import logging
-from getpass import getpass
-from pathlib import Path
 
 import psycopg2
 from psycopg2 import sql
-from psycopg2.extensions import parse_dsn
 
 log = logging.getLogger("parser")
 
 
-def open_connection(params):
-    """Возвращает (подключение, None) или (None, читаемый текст ошибки)."""
-    try:
-        return psycopg2.connect(**params), None
-    except UnicodeDecodeError as error:
-        # русская Windows: PostgreSQL присылает сообщение в cp1251
-        return None, error.object.decode("cp1251", errors="replace")
-    except psycopg2.OperationalError as error:
-        return None, str(error)
-
-
-def create_database(params):
-    con, message = open_connection({**params, "dbname": "postgres"})
-    if con is None:
-        raise SystemExit("Не удалось создать базу: " + message)
-    con.autocommit = True
-    cur = con.cursor()
-    cur.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(params["dbname"])))
-    con.close()
-    log.info("Создана база %s", params["dbname"])
-
-
 def connect(dsn):
-    params = parse_dsn(dsn)
-    attempts = 0
-    created = False
-    while True:
-        con, message = open_connection(params)
-        if con is not None:
-            break
-        low = message.lower()
-        wrong_password = "password" in low or "парол" in low or "подлинност" in low
-        no_database = "does not exist" in low or "не существует" in low
-        if wrong_password and attempts < 3:
-            attempts += 1
-            print("Пароль PostgreSQL не подошёл.")
-            params["password"] = getpass(
-                "Введите пароль (символы не отображаются) и нажмите Enter: ")
-        elif no_database and not created:
-            create_database(params)
-            created = True
-        else:
-            raise SystemExit("Ошибка подключения к PostgreSQL: " + message)
+    """Подключается к заранее созданной БД и создаёт только недостающие таблицы."""
+    try:
+        con = psycopg2.connect(dsn, connect_timeout=5)
+    except psycopg2.OperationalError as error:
+        raise RuntimeError(
+            "Не удалось подключиться к PostgreSQL. Проверьте DATABASE_URL, "
+            "доступность сервера и существование базы данных."
+        ) from error
 
-    schema = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
-    with con, con.cursor() as cur:
-        cur.execute(schema)
-    return con
+    try:
+        from pathlib import Path
+
+        schema = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
+        with con, con.cursor() as cur:
+            cur.execute(schema)
+        return con
+    except Exception:
+        con.close()
+        raise
 
 
 UPSERT_BOOK = """
@@ -78,26 +47,34 @@ WHERE (b.title, b.price, b.availability, b.rating, b.category_id,
        EXCLUDED.description)
 """
 
-# Новая запись только для нового товара или если цена отличается от последней
 ADD_PRICE = """
 INSERT INTO price_history (upc, price)
 SELECT %(upc)s, CAST(%(price)s AS NUMERIC(10,2))
 WHERE %(price)s IS NOT NULL
   AND CAST(%(price)s AS NUMERIC(10,2)) IS DISTINCT FROM (
       SELECT price FROM price_history WHERE upc = %(upc)s
-      ORDER BY collected_at DESC LIMIT 1)
+      ORDER BY collected_at DESC, id DESC LIMIT 1)
 """
 
 
 def get_category_id(cur, name):
     if not name:
         return None
-    cur.execute("SELECT id FROM categories WHERE name = %s", (name,))
+
+    cur.execute(
+        "INSERT INTO categories (name) VALUES (%s) "
+        "ON CONFLICT (name) DO NOTHING RETURNING id",
+        (name,),
+    )
     found = cur.fetchone()
     if found:
         return found[0]
-    cur.execute("INSERT INTO categories (name) VALUES (%s) RETURNING id", (name,))
-    return cur.fetchone()[0]
+
+    cur.execute("SELECT id FROM categories WHERE name = %s", (name,))
+    found = cur.fetchone()
+    if not found:
+        raise RuntimeError("Не удалось получить ID категории")
+    return found[0]
 
 
 def save(con, books):
@@ -109,11 +86,16 @@ def save(con, books):
             changed += cur.rowcount
             cur.execute(ADD_PRICE, row)
             prices += cur.rowcount
-    log.info("Проверено: %d, добавлено или изменено: %d, записей в историю цен: %d",
-             len(books), changed, prices)
+
+    log.info(
+        "Проверено: %d, добавлено или изменено: %d, записей в историю цен: %d",
+        len(books),
+        changed,
+        prices,
+    )
 
 
-def query(con, sql, params):
+def query(con, statement, params):
     with con, con.cursor() as cur:
-        cur.execute(sql, params)
+        cur.execute(statement, params)
         return cur.fetchall()
