@@ -13,14 +13,19 @@ from reports.export import safe_spreadsheet_value
 class UrlValidationTests(unittest.TestCase):
     def test_accepts_only_expected_https_host(self):
         validate_url("https://books.toscrape.com/catalogue/page-1.html")
+        validate_url("https://books.toscrape.com:443/catalogue/page-1.html")
 
     def test_rejects_non_https(self):
         with self.assertRaises(ValueError):
             validate_url("http://books.toscrape.com/")
 
     def test_rejects_lookalike_host(self):
-        with self.assertRaises(ValueError):
-            validate_url("https://books.toscrape.com.attacker.example/")
+        for url in (
+            "https://books.toscrape.com.attacker.example/",
+            "https://books.toscrape.com./",
+        ):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                validate_url(url)
 
     def test_rejects_other_host_and_port(self):
         with self.assertRaises(ValueError):
@@ -29,8 +34,21 @@ class UrlValidationTests(unittest.TestCase):
             validate_url("https://books.toscrape.com:8443/")
 
     def test_rejects_userinfo(self):
-        with self.assertRaises(ValueError):
-            validate_url("https://user:pass@books.toscrape.com/")
+        for url in (
+            "https://user:pass@books.toscrape.com/",
+            "https://books.toscrape.com@evil.example/",
+        ):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                validate_url(url)
+
+    def test_rejects_ambiguous_authorities_and_controls(self):
+        for url in (
+            "https://books.toscrape.com\\@evil.example/",
+            "https://books.toscrape.com\n@evil.example/",
+            "https://books.toscrape.com:0443/",
+        ):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                validate_url(url)
 
 
 class SpreadsheetSafetyTests(unittest.TestCase):
